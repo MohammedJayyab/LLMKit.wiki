@@ -26,10 +26,8 @@ using var client = new LLMClient(
     new OpenAIProvider(apiKey: "your-api-key", model: "gpt-3.5-turbo")
 );
 
-string response = await client.GenerateTextAsync(
-    "You are a helpful assistant.",
-    "What is the capital of France?"
-);
+string response = await client.GenerateTextAsync("What is the capital of France?");
+Console.WriteLine(response);
 ```
 
 ### Conversation Management
@@ -38,13 +36,29 @@ using var client = new LLMClient(
     new OpenAIProvider("your-api-key", "gpt-3.5-turbo")
 );
 
-var conversation = client.StartConversation();
+// First message
+string response1 = await client.GenerateTextAsync("Hello, how are you?");
+Console.WriteLine(response1);
 
-await client.SendMessageAsync("Hello, how are you?");
-await client.SendMessageAsync("What's the weather like?");
-await client.SendMessageAsync("Tell me a joke");
+// Follow-up questions maintain conversation context automatically
+string response2 = await client.GenerateTextAsync("What's the weather like?");
+Console.WriteLine(response2);
 
+// Get the formatted conversation history
 string history = client.GetFormattedConversation();
+Console.WriteLine(history);
+
+// Clear the conversation if needed
+client.ClearConversation();
+```
+
+### Multimodal Support (Image + Text)
+```csharp
+// Generate a response to a message with an image
+string response = await client.GenerateTextWithImageAsync(
+    "What can you see in this image?", 
+    "path/to/your/image.jpg"
+);
 ```
 
 ## Configuration
@@ -52,10 +66,17 @@ string history = client.GetFormattedConversation();
 ### Custom Parameters
 ```csharp
 var client = new LLMClient(
-    new OpenAIProvider("your-api-key", "gpt-3.5-turbo"),
-    defaultMaxTokens: 1000,
-    defaultTemperature: 0.7
+    provider: new OpenAIProvider("your-api-key", "gpt-3.5-turbo"),
+    maxTokens: 1000,
+    temperature: 0.7,
+    maxMessages: 20  // Store up to 20 messages in conversation history
 );
+```
+
+### Setting a System Message
+```csharp
+// Set or update the system message
+client.SetSystemMessage("You are a helpful assistant specialized in biology.");
 ```
 
 ### Dependency Injection
@@ -74,10 +95,8 @@ services.AddSingleton<LLMClient>();
 ```csharp
 try
 {
-    var response = await client.GenerateTextAsync(
-        "You are a helpful assistant.",
-        "What is the capital of France?"
-    );
+    string response = await client.GenerateTextAsync("What is the capital of France?");
+    Console.WriteLine(response);
 }
 catch (LLMException ex)
 {
@@ -89,12 +108,90 @@ catch (LLMException ex)
 
 ```csharp
 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-var response = await client.GenerateTextAsync(
-    "You are a helpful assistant.",
+string response = await client.GenerateTextAsync(
     "What is the capital of France?",
     cts.Token
 );
 ```
+
+## Supported Providers
+
+### OpenAI
+```csharp
+using var client = new LLMClient(
+    new OpenAIProvider(apiKey: "your-api-key", model: "gpt-3.5-turbo")
+);
+```
+
+### Anthropic (Claude)
+```csharp
+using var client = new LLMClient(
+    new AnthropicProvider(apiKey: "your-api-key", model: "claude-opus-5-5")
+);
+```
+
+### Gemini
+```csharp
+using var client = new LLMClient(
+    new GeminiProvider(apiKey: "your-api-key", model: "gemini-2.0-flash")
+);
+```
+
+### DeepSeek
+```csharp
+using var client = new LLMClient(
+    new DeepSeekProvider(apiKey: "your-api-key", model: "deepseek-chat")
+);
+```
+
+### LLM Studio (Local Models)
+```csharp
+// For local LLM Studio servers - API key is optional
+using var client = new LLMClient(
+    new LLMStudioProvider(
+        apiKey: null,  // Can be null for local servers without authentication
+        model: "glm-4.6v-flash"
+    )
+);
+
+// With custom endpoint
+using var client = new LLMClient(
+    new LLMStudioProvider(
+        apiKey: null,
+        model: "glm-4.6v-flash",
+        endpoint: new Uri("http://localhost:1234/v1/chat/completions")
+    )
+);
+```
+
+## Reasoning / Thinking
+
+Set how much a model should reason before answering. The same setting works for every provider and
+is mapped to the provider's own option. Leave it unset to use the model's default.
+
+```csharp
+using var client = new LLMClient(
+    new GeminiProvider(apiKey: "your-api-key", model: "gemini-2.5-flash"),
+    reasoningEffort: ReasoningEffort.High
+);
+
+string answer = await client.GenerateTextAsync("Explain the Monty Hall problem.");
+string? reasoning = client.LastReasoning; // null if the provider returned none
+```
+
+| Provider | Effort is sent as | Reasoning returned |
+|---|---|---|
+| OpenAI | `reasoning_effort` (reasoning models only) | No (Chat Completions does not return it) |
+| Anthropic | adaptive `thinking` plus `output_config.effort` | Yes, thought summaries |
+| Gemini | `thinking_budget` for 2.5 models, `thinking_level` for newer ones | Yes, thought summaries |
+| DeepSeek | `thinking` on/off plus `reasoning_effort` | Yes, `reasoning_content` |
+| LLM Studio | `reasoning_effort` | Yes, `reasoning` or `reasoning_content` |
+
+Notes:
+- Reasoning models (GPT-5, o-series) reject `temperature`, `top_p` and the penalty parameters, so
+  LLMKit omits them automatically. Reasoning tokens count against `maxTokens`, so use a generous value.
+- Anthropic: `None` leaves thinking unset and uses `low` effort. Thinking is adaptive, which needs Claude 4.6 or later.
+- `None` turns reasoning off where the model allows it. Gemini 2.5 Pro and Gemini 3 models cannot fully disable it.
 
 ## Next Steps
 
